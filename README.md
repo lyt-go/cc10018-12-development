@@ -69,9 +69,30 @@ npm run dev
 | 评价报告 | `assessment_report` | 报告档案 | 报告标题、监测周期、评价海域 |
 | 协作单位 | `cooperation_unit` | 协作档案 | 单位名称、协作内容、协作周期 |
 
+## 栖息证据与评价报告
+
+栖息地图层有独立的版本与发布口径，报告只保存图层证据快照：
+
+- 图层字段新增 `版本`、`系列编号`、`发布时间`、`现行版本`。同一海域同名图层属于同一系列，
+  同名但跨海域（例如黄海与东海都叫「黄海珊瑚栖息地」）属于不同系列，选材时做归属对照。
+- `GET /api/habitat_map/selectable?sea=黄海&substrate=珊瑚礁&report_id=1` 按海域与底质**并用**筛选，
+  返回候选、版本分组、跨区域同名图层与提示。草稿/待更新标 `仅预览`，只有已发布且带发布时间的
+  图层标 `正式可入报告`。
+- `GET /api/habitat_map/{id}/preview` 预览草稿或待更新内容；`POST /api/habitat_map/{id}/revision`
+  更新底质等内容，不影响已审定报告里的快照。
+- `POST /api/assessment_report/{id}/habitat-evidence` 为报告选用证据，`DELETE` 同路径加
+  `/{layer_id}` 移除。海域不符、未发布或报告已审定/已发布时会被拒绝。
+- `GET /api/assessment_report/{id}/review-check` 给出当前选材能否继续审定、缺什么、审定实际使用
+  哪一份图层；`GET /api/assessment_report/{id}/detail` 回查原图层版本、覆盖海域与审定快照。
+- 审定通过时若缺少可信的正式图层证据，报告会被留回 `编写中`，接口返回 `ok=false` 和具体阻塞项，
+  报告员可以继续补证。已审定/已发布的报告需先执行 `重新打开` 才能换证据或再次审定。
+- 报告详情里的 `审定图层`/`审定快照` 是选定当时的副本，之后发布 V2 或更新底质只会在回查提示中
+  体现差异，不会改写报告此前的结论。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。
 - 每个模块仍保留独立`backend/app/services/<模块>.py`，用于承载各模块业务逻辑。
-- 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
+- 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`；
+  需要业务门禁的动作可以返回 `ok=false` 并附带被拦截后仍存在的 `entry`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。

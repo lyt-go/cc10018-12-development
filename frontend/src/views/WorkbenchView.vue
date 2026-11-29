@@ -28,6 +28,20 @@
       </span>
     </p>
 
+    <HabitatEvidencePanel
+      v-if="meta.key === 'habitat_map'"
+      mode="habitat"
+      @changed="reload"
+    />
+
+    <HabitatEvidencePanel
+      v-if="meta.key === 'assessment_report'"
+      mode="report"
+      @changed="reload"
+    />
+
+    <ReportAuditPanel v-if="meta.key === 'assessment_report'" :reports="rows" />
+
     <form class="filter-bar" @submit.prevent="reload">
       <label v-for="field in filterFields" :key="field" class="filter-item">
         <span>{{ field }}</span>
@@ -51,7 +65,7 @@
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
-              v-for="action in meta.actions"
+              v-for="action in actionsFor(row)"
               :key="action"
               class="link"
               type="button"
@@ -94,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 
 import {
   createEntry,
@@ -103,28 +117,30 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
+import HabitatEvidencePanel from '@/components/HabitatEvidencePanel.vue'
+import ReportAuditPanel from '@/components/ReportAuditPanel.vue'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
-const meta = moduleMeta(props.moduleKey)
+const meta = computed(() => moduleMeta(props.moduleKey))
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
-const filterFields = meta.fields.slice(0, 3)
+const filterFields = computed(() => meta.value.fields.slice(0, 3))
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
 const stats = computed(() => [
-  { label: meta.metrics[0], value: total.value },
-  { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
+  { label: meta.value.metrics[0], value: total.value },
+  { label: meta.value.metrics[1], value: rows.value.filter((row) => row.status === meta.value.statuses[1]).length },
   {
-    label: meta.metrics[2],
-    value: rows.value.filter((row) => row.status === meta.statuses[meta.statuses.length - 1]).length,
+    label: meta.value.metrics[2],
+    value: rows.value.filter((row) => row.status === meta.value.statuses[meta.value.statuses.length - 1]).length,
   },
 ])
 const statusSummary = computed(() =>
-  meta.statuses.map((status) => ({
+  meta.value.statuses.map((status) => ({
     status,
     count: rows.value.filter((row) => String(row.status) === status).length,
   })),
@@ -138,14 +154,14 @@ function resetFilters() {
 async function exportRows() {
   errorMessage.value = ''
   try {
-    await downloadEntries(meta.key, filters.value)
+    await downloadEntries(meta.value.key, filters.value)
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '导出失败'
   }
 }
 
 function openCreate() {
-  createValues.value = Object.fromEntries(meta.fields.map((field) => [field, '']))
+  createValues.value = Object.fromEntries(meta.value.fields.map((field) => [field, '']))
   errorMessage.value = ''
   showCreate.value = true
 }
@@ -154,7 +170,7 @@ async function submitCreate() {
   creating.value = true
   errorMessage.value = ''
   try {
-    const result = await createEntry(meta.key, createValues.value)
+    const result = await createEntry(meta.value.key, createValues.value)
     if (!result.ok) throw new Error(result.message)
     showCreate.value = false
     await reload()
@@ -165,11 +181,27 @@ async function submitCreate() {
   }
 }
 
+// 报告只能在尚未锁定时补证：已审定/已发布的报告需先重新打开才能审定或换证据
+function actionsFor(row: EntryRow): string[] {
+  if (meta.value.key !== 'assessment_report') return meta.value.actions
+  return meta.value.actions.filter((action) => {
+    if (action === '提交报告' || action === '审定通过') {
+      return row.status === '编写中' || row.status === '已提交'
+    }
+    if (action === '发布报告') return row.status === '已审定'
+    if (action === '重新打开') return row.status === '已审定' || row.status === '已发布'
+    return true
+  })
+}
+
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
   try {
-    const result = await applyAction(meta.key, Number(row.id), action)
-    if (!result.ok) throw new Error(result.message)
+    const result = await applyAction(meta.value.key, Number(row.id), action)
+    // 报告被退回编写中、或缺少证据无法审定，也属于业务反馈而不是请求失败
+    if (!result.ok) {
+      errorMessage.value = result.message
+    }
     await reload()
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '操作失败'
@@ -179,13 +211,21 @@ async function runAction(action: string, row: EntryRow) {
 async function reload() {
   errorMessage.value = ''
   try {
-    const payload = await listEntries(meta.key, filters.value)
+    const payload = await listEntries(meta.value.key, filters.value)
     rows.value = payload.items
     total.value = payload.total
   } catch (error) {
     errorMessage.value = error instanceof Error ? error.message : '业务列表读取失败'
   }
 }
+
+watch(
+  () => props.moduleKey,
+  () => {
+    filters.value = {}
+    void reload()
+  },
+)
 
 onMounted(reload)
 </script>

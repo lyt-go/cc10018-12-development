@@ -71,6 +71,17 @@ class BaseModuleService:
         entry["abnormal"] = action in self.NEGATIVE_ACTIONS
         return entry, f"{self.ENTITY}已{action}"
 
+    def run_action_detail(
+        self, entry_id: int, action: str, remark: str | None = None,
+    ) -> tuple[bool, str, dict[str, Any] | None]:
+        """返回 (是否成功, 提示, 业务对象)。
+
+        默认动作只要找到记录就算成功；需要业务校验的模块可以返回 ok=False，
+        同时把被拦截后仍留在列表里的记录带回前端，避免页面误以为记录不存在。
+        """
+        entry, message = self.run_action(entry_id, action)
+        return entry is not None, message, entry
+
     def domain_snapshot(self) -> dict[str, Any]:
         """返回本模块的状态统计与业务对象，供其他模块读取。"""
         rows = store.rows(self.MODULE)
